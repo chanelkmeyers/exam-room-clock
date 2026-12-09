@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
+<title>Exam Room Clock</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one-screen invigilator clock — header strip, giant countdown, progress rail, controls; settings sheet below. */
+:root {
+  --paper: #f3f5f9;
+  --sheet: #ffffff;
+  --ink: #15203a;
+  --muted: #5d6781;
+  --rule: #d6dbe7;
+  --accent: #2448a8;
+  --accent-ink: #ffffff;
+  --warn: #b86a00;
+  --warn-bg: #fff3df;
+  --crit: #c22b2b;
+  --crit-bg: #fde8e8;
+  --done: #c22b2b;
+  --font-display: "Archivo", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --paper: #0d1322; --sheet: #151d31; --ink: #e8ecf6; --muted: #98a2bd; --rule: #283352;
+    --accent: #7d9cff; --accent-ink: #0d1322; --warn: #ffb547; --warn-bg: #2e2412;
+    --crit: #ff6b6b; --crit-bg: #331618; --done: #ff6b6b; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --paper: #0d1322; --sheet: #151d31; --ink: #e8ecf6; --muted: #98a2bd; --rule: #283352;
+  --accent: #7d9cff; --accent-ink: #0d1322; --warn: #ffb547; --warn-bg: #2e2412;
+  --crit: #ff6b6b; --crit-bg: #331618; --done: #ff6b6b; color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 20px 40px;
+  transition: background-color .4s ease;
+}
+body[data-level="warn"] { background: var(--warn-bg); }
+body[data-level="crit"], body[data-level="done"] { background: var(--crit-bg); }
+
+.wrap { max-width: 1100px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+
+/* Header strip */
+.strip { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px 24px; border-bottom: 1px solid var(--rule); padding-bottom: 14px; }
+.title-field { flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.label { font-family: var(--font-mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+#examName {
+  font: 700 clamp(1.4rem, 3.4vw, 2.2rem)/1.15 var(--font-display);
+  font-stretch: 88%;
+  color: var(--ink); background: transparent; border: 0; border-bottom: 2px dashed transparent;
+  padding: 2px 0; width: 100%;
+}
+#examName:hover { border-bottom-color: var(--rule); }
+#examName:focus { outline: none; border-bottom-color: var(--accent); }
+.clocks { display: flex; gap: 28px; }
+.clocks div { display: flex; flex-direction: column; gap: 2px; }
+.clocks strong { font: 500 1.35rem/1.1 var(--font-mono); font-variant-numeric: tabular-nums; }
+
+/* Countdown */
+.face { display: flex; flex-direction: column; align-items: center; gap: 10px; padding-block: 8px 4px; text-align: center; }
+.phase {
+  font-family: var(--font-mono); font-size: 13px; letter-spacing: .14em; text-transform: uppercase;
+  padding: 5px 12px; border-radius: 999px; border: 1px solid var(--rule); background: var(--sheet); color: var(--muted);
+}
+body[data-state="running"] .phase { color: var(--accent); border-color: var(--accent); }
+body[data-level="warn"] .phase { color: var(--warn); border-color: var(--warn); }
+body[data-level="crit"] .phase, body[data-level="done"] .phase { color: var(--crit); border-color: var(--crit); }
+#digits {
+  font-family: var(--font-display);
+  font-weight: 760;
+  font-stretch: 72%;
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(5rem, 22vw, 17rem);
+  line-height: .95;
+  letter-spacing: -.01em;
+  color: var(--ink);
+  transition: color .3s ease;
+}
+body[data-level="warn"] #digits { color: var(--warn); }
+body[data-level="crit"] #digits, body[data-level="done"] #digits { color: var(--crit); }
+body[data-level="done"] #digits { animation: blink 1s steps(2, start) infinite; }
+@keyframes blink { to { opacity: .25; } }
+#message { min-height: 1.6em; font-size: clamp(1rem, 2.4vw, 1.45rem); font-weight: 600; font-stretch: 90%; text-wrap: balance; }
+body[data-level="warn"] #message { color: var(--warn); }
+body[data-level="crit"] #message, body[data-level="done"] #message { color: var(--crit); }
+
+/* Progress rail */
+.rail-wrap { display: flex; flex-direction: column; gap: 6px; }
+.rail { position: relative; height: 14px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 7px; overflow: hidden; }
+#fill { position: absolute; inset: 0 auto 0 0; width: 0%; background: var(--accent); transition: width .25s linear, background-color .3s; }
+body[data-level="warn"] #fill { background: var(--warn); }
+body[data-level="crit"] #fill, body[data-level="done"] #fill { background: var(--crit); }
+.tick { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); opacity: .35; }
+.rail-labels { display: flex; justify-content: space-between; font-family: var(--font-mono); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* Controls */
+.controls { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+button {
+  font: 600 15px/1 var(--font-body); color: var(--ink); background: var(--sheet);
+  border: 1px solid var(--rule); border-radius: 8px; padding: 12px 18px; cursor: pointer;
+  transition: border-color .15s, transform .05s;
+}
+button:hover { border-color: var(--ink); }
+button:active { transform: translateY(1px); }
+button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+button:disabled { opacity: .45; cursor: not-allowed; }
+#startBtn { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); min-width: 140px; font-size: 17px; }
+kbd { font-family: var(--font-mono); font-size: 11px; opacity: .65; margin-left: 6px; font-weight: 400; }
+
+/* Settings sheet */
+.sheet { background: var(--sheet); border: 1px solid var(--rule); border-radius: 12px; padding: 22px; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 24px 32px; }
+.sheet[hidden] { display: none !important; }
+.sheet h2 { grid-column: 1 / -1; margin: 0; font: 700 1.15rem/1.2 var(--font-display); font-stretch: 90%; display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: baseline; }
+.sheet h2 span { font: 400 13px var(--font-body); color: var(--muted); }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+legend { padding: 0; margin-bottom: 10px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.num { display: flex; align-items: center; gap: 6px; }
+.num input {
+  width: 4.2em; font: 500 1.2rem var(--font-mono); font-variant-numeric: tabular-nums; text-align: right;
+  padding: 8px 8px; border: 1px solid var(--rule); border-radius: 6px; background: var(--paper); color: var(--ink);
+}
+.num span { color: var(--muted); font-size: 14px; }
+.chip { padding: 8px 12px; font-size: 14px; border-radius: 999px; }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.toggle { display: flex; gap: 10px; align-items: center; cursor: pointer; }
+.toggle input { width: 18px; height: 18px; accent-color: var(--accent); }
+.hint { font-size: 13px; color: var(--muted); margin: 0; }
+.lock-note { grid-column: 1 / -1; font-size: 13px; color: var(--warn); margin: 0; }
+
+.keys { text-align: center; font-size: 13px; color: var(--muted); }
+
+/* Fullscreen: hide chrome, keep the clock */
+:fullscreen body { padding-block: 4vh; }
+:fullscreen .sheet, :fullscreen .keys { display: none !important; }
+:fullscreen #digits { font-size: clamp(6rem, 27vw, 26rem); }
+
+@media (max-width: 520px) {
+  .clocks { gap: 18px; }
+  button { padding: 11px 14px; }
+  #startBtn { min-width: 0; flex: 1 1 100%; }
+  kbd { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+  body[data-level="done"] #digits { animation: none; }
+}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header class="strip">
+    <div class="title-field">
+      <label class="label" for="examName">Exam (click to rename)</label>
+      <input id="examName" type="text" value="Chemistry 201 · Final Exam" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="clocks">
+      <div><span class="label">Time now</span><strong id="nowClock">--:--</strong></div>
+      <div><span class="label">Exam ends</span><strong id="endClock">--:--</strong></div>
+    </div>
+  </header>
+
+  <section class="face" aria-live="polite">
+    <div class="phase" id="phase">Ready</div>
+    <div id="digits" role="timer" aria-atomic="true">2:00:00</div>
+    <div id="message">Press Start when students may begin.</div>
+  </section>
+
+  <div class="rail-wrap">
+    <div class="rail" id="rail"><div id="fill"></div></div>
+    <div class="rail-labels"><span id="railLeft">0:00 elapsed</span><span id="railRight">2:00:00 total</span></div>
+  </div>
+
+  <div class="controls">
+    <button id="startBtn" type="button">Start<kbd>Space</kbd></button>
+    <button id="resetBtn" type="button">Reset<kbd>R</kbd></button>
+    <button id="add1" type="button">+1 min</button>
+    <button id="add5" type="button">+5 min</button>
+    <button id="sub1" type="button">−1 min</button>
+    <button id="fsBtn" type="button">Full screen<kbd>F</kbd></button>
+    <button id="setBtn" type="button" aria-expanded="true" aria-controls="settings">Hide settings<kbd>S</kbd></button>
+  </div>
+
+  <section class="sheet" id="settings">
+    <h2>Timer settings <span>Saved in this browser</span></h2>
+    <p class="lock-note" id="lockNote" hidden>Pause and reset the timer to change the exam length.</p>
+
+    <fieldset>
+      <legend class="label">Exam time</legend>
+      <div class="row">
+        <label class="num"><input id="durH" type="number" min="0" max="12" inputmode="numeric"><span>hr</span></label>
+        <label class="num"><input id="durM" type="number" min="0" max="59" inputmode="numeric"><span>min</span></label>
+      </div>
+      <div class="row" id="presets">
+        <button class="chip" type="button" data-min="30">30 min</button>
+        <button class="chip" type="button" data-min="50">50 min</button>
+        <button class="chip" type="button" data-min="60">1 hr</button>
+        <button class="chip" type="button" data-min="80">1 hr 20</button>
+        <button class="chip" type="button" data-min="90">1 hr 30</button>
+        <button class="chip" type="button" data-min="120">2 hr</button>
+        <button class="chip" type="button" data-min="180">3 hr</button>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend class="label">Colour changes</legend>
+      <div class="row">
+        <label class="num"><span>Amber at</span><input id="amberM" type="number" min="0" max="120" inputmode="numeric"><span>min</span></label>
+      </div>
+      <div class="row">
+        <label class="num"><span>Red at</span><input id="redM" type="number" min="0" max="120" inputmode="numeric"><span>min</span></label>
+      </div>
+    </fieldset>
+
+    <fieldset>
+      <legend class="label">Announce time remaining</legend>
+      <div class="row" id="announce">
+        <button class="chip" type="button" data-min="60">60</button>
+        <button class="chip" type="button" data-min="30">30</button>
+        <button class="chip" type="button" data-min="15">15</button>
+        <button class="chip" type="button" data-min="10">10</button>
+        <button class="chip" type="button" data-min="5">5</button>
+        <button class="chip" type="button" data-min="1">1</button>
+      </div>
+      <p class="hint">Minutes left when a message shows and the chime sounds.</p>
+    </fieldset>
+
+    <fieldset>
+      <legend class="label">Display &amp; sound</legend>
+      <label class="toggle"><input id="sound" type="checkbox"> Chime at announcements and at the end</label>
+      <label class="toggle"><input id="secs" type="checkbox"> Show seconds</label>
+      <label class="toggle"><input id="wake" type="checkbox"> Keep the screen awake while running</label>
+    </fieldset>
+  </section>
+
+  <p class="keys">Shortcuts work when you are not typing in a field: Space start/pause · R reset · F full screen · S settings</p>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const MIN = 60000;
+  const STORE = "exam-room-clock-v1";
+
+  const defaults = {
+    name: "Chemistry 201 · Final Exam",
+    durMin: 120, readMin: 10, amber: 10, red: 5,
+    announce: [30, 10, 5, 1], sound: true, secs: true, wake: true,
+  };
+  let cfg = { ...defaults };
+  try { const s = JSON.parse(localStorage.getItem(STORE) || "null"); if (s) cfg = { ...defaults, ...s }; } catch (e) {}
+  cfg.readMin = 0; // reading time removed
+  const save = () => { try { localStorage.setItem(STORE, JSON.stringify(cfg)); } catch (e) {} };
+
+  // ---- Timer state ----
+  // phases: [{key, label, total}] ; remaining is ms left in current phase
+  let state = "idle", phases = [], idx = 0, remaining = 0, endAt = 0, fired = new Set(), lastLevel = "";
+  let wakeLock = null, audioCtx = null, timer = null;
+
+  function buildPhases() {
+    phases = [];
+    if (cfg.readMin > 0) phases.push({ key: "read", label: "Reading time", total: cfg.readMin * MIN });
+    phases.push({ key: "write", label: "Exam time", total: Math.max(1, cfg.durMin) * MIN });
+    idx = 0; remaining = phases[0].total; fired = new Set();
+  }
+
+  function currentRemaining() { return state === "running" ? Math.max(0, endAt - Date.now()) : remaining; }
+
+  function fmt(ms, withSecs = cfg.secs) {
+    const up = Math.ceil(ms / 1000);
+    let s = withSecs ? up : Math.ceil(up / 60) * 60;
+    const h = Math.floor(s / 3600); s -= h * 3600;
+    const m = Math.floor(s / 60); s -= m * 60;
+    const pad = (n) => String(n).padStart(2, "0");
+    if (withSecs) return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+    return h ? `${h}:${pad(m)}` : `${m} min`;
+  }
+  const clock = (d) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+  // ---- Sound ----
+  function chime(times = 1) {
+    if (!cfg.sound) return;
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const t0 = audioCtx.currentTime;
+      for (let i = 0; i < times; i++) {
+        [880, 660].forEach((f, j) => {
+          const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+          o.type = "sine"; o.frequency.value = f;
+          const t = t0 + i * 0.9 + j * 0.28;
+          g.gain.setValueAtTime(0.0001, t);
+          g.gain.exponentialRampToValueAtTime(0.35, t + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + 0.7);
+          o.connect(g).connect(audioCtx.destination); o.start(t); o.stop(t + 0.75);
+        });
+      }
+    } catch (e) {}
+  }
+
+  async function requestWake() {
+    if (!cfg.wake || !("wakeLock" in navigator)) return;
+    try { wakeLock = await navigator.wakeLock.request("screen"); } catch (e) { wakeLock = null; }
+  }
+  function releaseWake() { try { wakeLock && wakeLock.release(); } catch (e) {} wakeLock = null; }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && state === "running") requestWake(); });
+
+  // ---- Controls ----
+  function start() {
+    if (state === "done") return;
+    if (state === "idle") buildPhases();
+    endAt = Date.now() + remaining;
+    state = "running";
+    if (cfg.sound) { try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch (e) {} }
+    requestWake();
+    timer = setInterval(tick, 200);
+    tick();
+  }
+  function pause() {
+    remaining = currentRemaining();
+    state = "paused";
+    clearInterval(timer); releaseWake();
+    render();
+  }
+  function reset() {
+    clearInterval(timer); releaseWake();
+    state = "idle"; lastLevel = "";
+    buildPhases(); render();
+  }
+  function adjust(deltaMin) {
+    if (state === "idle") {
+      cfg.durMin = Math.max(1, cfg.durMin + deltaMin); save(); syncForm(); buildPhases(); render(); return;
+    }
+    if (state === "done") {
+      if (deltaMin <= 0) return;
+      idx = phases.length - 1; remaining = 0; state = "paused";
+    }
+    const d = deltaMin * MIN;
+    const cur = currentRemaining();
+    const next = Math.max(1000, cur + d);
+    const applied = next - cur;
+    phases[idx].total = Math.max(phases[idx].total + applied, next);
+    if (state === "running") endAt += applied; else remaining = next;
+    // let announcements re-fire if we moved back above them
+    fired.forEach((m) => { if (next > m * MIN) fired.delete(m); });
+    render();
+  }
+
+  function tick() {
+    if (state !== "running") return;
+    let left = currentRemaining();
+    const ph = phases[idx];
+    if (ph.key === "write") {
+      for (const m of cfg.announce) {
+        if (!fired.has(m) && left <= m * MIN && ph.total > m * MIN) {
+          fired.add(m);
+          flash(m === 1 ? "1 minute remaining." : `${m} minutes remaining.`);
+          chime(1);
+        }
+      }
+    }
+    if (left <= 0) {
+      if (idx < phases.length - 1) {
+        idx++; remaining = phases[idx].total; endAt = Date.now() + remaining;
+        flash("Reading time is over. You may begin writing.");
+        chime(2);
+      } else {
+        state = "done"; remaining = 0;
+        clearInterval(timer); releaseWake();
+        chime(3);
+      }
+    }
+    render();
+  }
+
+  let flashText = "", flashUntil = 0;
+  function flash(t) { flashText = t; flashUntil = Date.now() + 20000; }
+
+  // ---- Render ----
+  function render() {
+    const left = currentRemaining();
+    const ph = phases[idx];
+    const isWrite = ph.key === "write";
+
+    let level = "normal";
+    if (state === "done") level = "done";
+    else if (state !== "idle" && isWrite) {
+      if (left <= cfg.red * MIN && cfg.red > 0) level = "crit";
+      else if (left <= cfg.amber * MIN && cfg.amber > 0) level = "warn";
+    }
+    document.body.dataset.level = level;
+    document.body.dataset.state = state;
+
+    $("digits").textContent = state === "done" ? "0:00" : fmt(left);
+    document.title = state === "idle" ? "Exam Room Clock" : `${state === "done" ? "Time up" : fmt(left)} · ${cfg.name || "Exam"}`;
+
+    const phaseLabel = { idle: "Ready", paused: "Paused", done: "Time is up" }[state] || ph.label;
+    $("phase").textContent = state === "paused" ? `Paused · ${ph.label}` : (state === "running" ? ph.label : phaseLabel);
+
+    let msg;
+    if (state === "done") msg = "Time is up. Please stop writing and put your pens down.";
+    else if (state === "idle") msg = phases.length > 1
+      ? `${cfg.readMin} min reading time, then ${fmt(phases[1].total, false)} writing time.`
+      : "Press Start when students may begin.";
+    else if (state === "paused") msg = "The timer is paused.";
+    else if (Date.now() < flashUntil) msg = flashText;
+    else msg = isWrite ? "" : "Read the paper. Do not write yet.";
+    $("message").textContent = msg;
+
+    // progress for current phase
+    const total = ph.total;
+    const elapsed = state === "done" ? total : total - left;
+    $("fill").style.width = `${Math.min(100, (elapsed / total) * 100)}%`;
+    $("railLeft").textContent = `${fmt(Math.max(0, elapsed), true)} elapsed`;
+    $("railRight").textContent = `${fmt(total, true)} ${isWrite ? "exam time" : "reading"}`;
+    drawTicks(isWrite ? total : 0);
+
+    // clocks
+    const now = new Date();
+    $("nowClock").textContent = clock(now);
+    let rest = state === "done" ? 0 : left;
+    for (let i = idx + 1; i < phases.length; i++) rest += phases[i].total;
+    $("endClock").textContent = state === "done" ? "Ended" : (state === "running" ? clock(new Date(Date.now() + rest)) : `${fmt(rest, false)} left`);
+
+    // buttons
+    $("startBtn").firstChild.textContent = state === "running" ? "Pause" : (state === "paused" ? "Resume" : "Start");
+    $("startBtn").disabled = state === "done";
+    $("sub1").disabled = state === "done";
+    const locked = state !== "idle";
+    ["durH", "durM"].forEach((id) => ($(id).disabled = locked));
+    document.querySelectorAll("#presets .chip").forEach((b) => (b.disabled = locked));
+    $("lockNote").hidden = !locked;
+  }
+
+  let tickKey = "";
+  function drawTicks(total) {
+    const key = `${total}|${cfg.amber}|${cfg.red}`;
+    if (key === tickKey) return; tickKey = key;
+    $("rail").querySelectorAll(".tick").forEach((t) => t.remove());
+    if (!total) return;
+    [cfg.amber, cfg.red].forEach((m) => {
+      if (m > 0 && m * MIN < total) {
+        const t = document.createElement("div");
+        t.className = "tick"; t.style.left = `${(1 - (m * MIN) / total) * 100}%`;
+        t.title = `${m} min left`;
+        $("rail").appendChild(t);
+      }
+    });
+  }
+
+  // ---- Settings form ----
+  const clampInt = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.round(Number(v) || 0)));
+  function syncForm() {
+    $("examName").value = cfg.name;
+    $("durH").value = Math.floor(cfg.durMin / 60);
+    $("durM").value = cfg.durMin % 60;
+    $("amberM").value = cfg.amber;
+    $("redM").value = cfg.red;
+    $("sound").checked = cfg.sound; $("secs").checked = cfg.secs; $("wake").checked = cfg.wake;
+    document.querySelectorAll("#presets .chip").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.min === cfg.durMin)));
+    document.querySelectorAll("#announce .chip").forEach((b) => b.setAttribute("aria-pressed", String(cfg.announce.includes(+b.dataset.min))));
+  }
+  function readDuration() {
+    const h = clampInt($("durH").value, 0, 12), m = clampInt($("durM").value, 0, 59);
+    cfg.durMin = Math.max(1, h * 60 + m);
+    save(); syncForm();
+    if (state === "idle") { buildPhases(); render(); }
+  }
+  ["durH", "durM"].forEach((id) => $(id).addEventListener("change", readDuration));
+  $("amberM").addEventListener("change", () => { cfg.amber = clampInt($("amberM").value, 0, 120); save(); syncForm(); tickKey = ""; render(); });
+  $("redM").addEventListener("change", () => { cfg.red = clampInt($("redM").value, 0, 120); save(); syncForm(); tickKey = ""; render(); });
+  $("examName").addEventListener("input", () => { cfg.name = $("examName").value; save(); });
+  $("examName").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); });
+  $("sound").addEventListener("change", (e) => { cfg.sound = e.target.checked; save(); if (cfg.sound) chime(1); });
+  $("secs").addEventListener("change", (e) => { cfg.secs = e.target.checked; save(); render(); });
+  $("wake").addEventListener("change", (e) => { cfg.wake = e.target.checked; save(); if (state === "running") (cfg.wake ? requestWake() : releaseWake()); });
+  $("presets").addEventListener("click", (e) => {
+    const b = e.target.closest(".chip"); if (!b || state !== "idle") return;
+    cfg.durMin = +b.dataset.min; save(); syncForm(); buildPhases(); render();
+  });
+  $("announce").addEventListener("click", (e) => {
+    const b = e.target.closest(".chip"); if (!b) return;
+    const m = +b.dataset.min;
+    cfg.announce = cfg.announce.includes(m) ? cfg.announce.filter((x) => x !== m) : [...cfg.announce, m].sort((a, b) => b - a);
+    save(); syncForm();
+  });
+
+  // ---- Buttons & keys ----
+  const toggleRun = () => (state === "running" ? pause() : start());
+  const toggleSettings = () => {
+    const s = $("settings"); s.hidden = !s.hidden;
+    $("setBtn").setAttribute("aria-expanded", String(!s.hidden));
+    $("setBtn").firstChild.textContent = s.hidden ? "Settings" : "Hide settings";
+  };
+  const toggleFs = () => {
+    try {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else document.documentElement.requestFullscreen().catch(() => {});
+    } catch (e) {}
+  };
+  $("startBtn").addEventListener("click", toggleRun);
+  $("resetBtn").addEventListener("click", reset);
+  $("add1").addEventListener("click", () => adjust(1));
+  $("add5").addEventListener("click", () => adjust(5));
+  $("sub1").addEventListener("click", () => adjust(-1));
+  $("fsBtn").addEventListener("click", toggleFs);
+  $("setBtn").addEventListener("click", toggleSettings);
+  document.addEventListener("fullscreenchange", () => {
+    $("fsBtn").firstChild.textContent = document.fullscreenElement ? "Exit full screen" : "Full screen";
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.target.closest("input, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.code === "Space") { e.preventDefault(); toggleRun(); }
+    else if (e.key === "r" || e.key === "R") reset();
+    else if (e.key === "f" || e.key === "F") toggleFs();
+    else if (e.key === "s" || e.key === "S") toggleSettings();
+  });
+
+  syncForm(); buildPhases(); render();
+  setInterval(() => { if (state !== "running") render(); }, 1000); // keep "time now" fresh
+})();
+</script>
+</body>
+</html>
